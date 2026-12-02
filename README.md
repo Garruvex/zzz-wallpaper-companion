@@ -69,7 +69,7 @@ For wallpapers that embed a game emulator. The companion reads Xbox-style (XInpu
 - `key`: only after **Pause/Break** turns it on.
 - `always`: whenever play mode is on.
 
-Keys are read with a Windows low-level keyboard hook, which exists only while play mode is on and is removed when the wallpaper stops listening. Each state includes `captured` and a timestamp (`at`) so the wallpaper can show its state and input lag.
+While the game has the input, the game keys are reserved as Windows hotkeys, so other apps don't act on them: a press arrives as the hotkey and its release through Windows Raw Input (a key another app already reserved stays shared, and is read through Raw Input alone). Pause/Break is reserved while play mode is on. Nothing listens outside play mode, and no key other than the game keys and Pause is ever looked at. Each state includes `captured` and a timestamp (`at`) so the wallpaper can show its state and input lag.
 
 **Games page:** tray menu › **Games** (or `http://127.0.0.1:<port>/games`). Drop game files onto it to add them; a file that is the same game as one already there (same SHA-1) reuses that game and its saves. **Play on TV** tells the wallpaper which game to put in its deck (`GET`/`POST /api/v1/games/current`). Per game you can download or import the save, go back to one of the last three resume points, reset progress, or remove the game. Nothing is deleted on its own: replaced files move to the game's `backups` folder and removed games to `roms/.removed`. The Games tab's **Storage** section has a **Clean up storage** button that, after a warning showing the sizes, permanently deletes `roms/.removed` (removed games with their saves) and the weather map's `map-tiles` for good; games in the Library, their saves and their backups are never touched (`GET /games/cache`, `POST /games/cache/clear` with `{"confirm":true}`; page routes, not part of the wallpaper API contract). "On shelf" decides which games get one of the wallpaper's 14 shelf tapes (`shelf` in `cart.json`; games you never asked about fill free tapes in title order, and the list reports the outcome as `onShelf`). A reset or import raises the game's revision (`rev` in `cart.json`); saves the wallpaper sends with an older `X-Cart-Rev` are refused, so a game still running can't write its old progress back.
 
@@ -253,9 +253,10 @@ go test ./...
 go build -ldflags "-H=windowsgui" -o dist\zzz-wallpaper-companion.exe ./cmd/companion
 ```
 
-Run `go generate ./cmd/companion` before building to embed the icon from
-`winres/icon.ico` into the executable (generates `rsrc_windows_*.syso`). CI does
-this automatically.
+`build.ps1` embeds the icon, an application manifest and version info (Properties ›
+Details) from `winres/winres.json`, stamping in the version from `app.go`; it generates
+`cmd/companion/rsrc_windows_*.syso` with `go-winres`. For a plain `go build`, run
+`go generate ./cmd/companion` first.
 
 For development (console output), omit `-H=windowsgui`:
 

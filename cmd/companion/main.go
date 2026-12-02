@@ -1,5 +1,6 @@
-//go:generate go run github.com/akavel/rsrc@v0.10.2 -ico ../../winres/icon.ico -arch amd64 -o rsrc_windows_amd64.syso
-//go:generate go run github.com/akavel/rsrc@v0.10.2 -ico ../../winres/icon.ico -arch arm64 -o rsrc_windows_arm64.syso
+// Windows resources (icon, manifest, version info) from winres/winres.json. build.ps1 runs this
+// with the app's version stamped in.
+//go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --in ../../winres/winres.json --out rsrc --arch amd64,arm64
 
 package main
 

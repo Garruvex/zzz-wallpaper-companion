@@ -83,12 +83,13 @@ type ControllerState struct {
 
 type detailedSource interface{ DetailedController() ControllerState }
 
-// Keyboard is a key hook that exists only while play mode is on.
+// Keyboard listens for game keys and Pause, only while play mode is on.
 type Keyboard interface {
-	// Start installs the hook; it signals events on every game or Pause key.
+	// Start begins listening; it signals events on every game or Pause key.
 	Start(events chan<- struct{})
 	Stop()
-	// SetGrab makes game keys go to the emulator only, not to other apps.
+	// SetGrab gives the game keys to the emulator, and keeps other apps from
+	// also acting on them, or hands them back.
 	SetGrab(on bool)
 	// Keys returns the game keys held while grabbing.
 	Keys() uint32
@@ -154,7 +155,7 @@ func (h *Hub) Subscribe() (updates <-chan Snapshot, cancel func()) {
 		}
 		delete(h.subs, ch)
 		if len(h.subs) == 0 {
-			// Nobody is watching, so the key hook must not stay installed.
+			// Nobody is watching, so the keyboard must stop listening.
 			h.playMode = false
 			close(h.stop)
 			h.last = Snapshot{InputVersion: 2, PSPUnlocked: h.pspUnlocked}
@@ -186,7 +187,7 @@ func (h *Hub) SetPlayMode(enabled bool, mode CaptureMode) Snapshot {
 
 // WatchIdle registers a function that gets the controller's digital buttons
 // on every poll while play mode is off, so no game is using them. The
-// keyboard is not included: its hook only exists in play mode.
+// keyboard is not included: it only listens in play mode.
 func (h *Hub) WatchIdle(watch func(buttons uint32)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -219,9 +220,9 @@ func (h *Hub) poke() {
 func (h *Hub) run(stop <-chan struct{}) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
-	hooked := false
+	listening := false
 	defer func() {
-		if hooked {
+		if listening {
 			h.keyboard.Stop()
 		}
 	}()
@@ -233,21 +234,21 @@ func (h *Hub) run(stop <-chan struct{}) {
 		case <-h.wake:
 		}
 		h.mu.Lock()
-		wantHook := h.playMode
+		wantListen := h.playMode
 		h.mu.Unlock()
-		if wantHook && !hooked {
+		if wantListen && !listening {
 			h.keyboard.Start(h.wake)
-			hooked = true
-		} else if !wantHook && hooked {
+			listening = true
+		} else if !wantListen && listening {
 			h.keyboard.Stop()
-			hooked = false
+			listening = false
 		}
-		h.step(stop, hooked)
+		h.step(stop, listening)
 	}
 }
 
 // step works out whether the game has the input right now and publishes it.
-func (h *Hub) step(stop <-chan struct{}, hooked bool) {
+func (h *Hub) step(stop <-chan struct{}, listening bool) {
 	var state ControllerState
 	if source, ok := h.source.(detailedSource); ok {
 		state = source.DetailedController()
@@ -263,7 +264,7 @@ func (h *Hub) step(stop <-chan struct{}, hooked bool) {
 	}
 	focused := h.source.DesktopFocused()
 	presses := 0
-	if hooked {
+	if listening {
 		presses = h.keyboard.PausePresses()
 	}
 	h.mu.Lock()
@@ -282,14 +283,14 @@ func (h *Hub) step(stop <-chan struct{}, hooked bool) {
 		h.paused = !h.paused
 	}
 	captured := h.playMode && !h.paused
-	if hooked {
+	if listening {
 		h.keyboard.SetGrab(captured)
 	}
 	var buttons, digital uint32
 	var axes [4]int16
 	if captured {
 		buttons, digital, axes = state.Buttons, state.DigitalButtons, state.Axes
-		if hooked {
+		if listening {
 			keys := h.keyboard.Keys()
 			buttons |= keys
 			digital |= keys
