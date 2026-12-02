@@ -11,11 +11,13 @@ import (
 )
 
 // The keyboard listens through a hidden message-only window:
-//   - Raw Input reports the game keys going down and up, only while the game
-//     has the keys.
 //   - Hotkeys reserve the game keys while the game has them, so other apps
 //     (the desktop, a focused window) do not also act on them, and reserve
 //     Pause while play mode is on, so it can toggle the game from anywhere.
+//     Windows hands a reserved key's press to its hotkey only, so WM_HOTKEY
+//     is the key going down.
+//   - Raw Input reports keys going up, and presses of game keys another app
+//     already reserved, only while the game has the keys.
 //
 // Nothing listens outside play mode, and only the bound keys and Pause are
 // ever looked at.
@@ -111,6 +113,8 @@ type inputKeyboard struct {
 	grabbed     bool
 	version     uint32
 	reserved    []uintptr // hotkey ids of the reserved game keys
+	// heldKeys is len(reserved) plus one while Pause is reserved, for tests.
+	heldKeys atomic.Int32
 }
 
 func (k *inputKeyboard) Start(events chan<- struct{}) {
@@ -145,6 +149,7 @@ func (k *inputKeyboard) pump(done chan struct{}, ready chan<- uintptr) {
 	}
 	registered, _, _ := procRegisterHotKey.Call(hwnd, hotkeyPause, modNoRepeat, vkPause)
 	k.pauseHotkey = registered != 0
+	k.countHeld()
 	k.apply(hwnd)
 	ready <- hwnd
 	var msg [64]byte
@@ -183,8 +188,13 @@ func inputWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if wParam == hotkeyPause {
 			k.keys.pressPause()
 			k.signal()
+		} else if wParam >= hotkeyFirstGame {
+			// Raw input never sees this press, only the release. A hotkey
+			// without modifiers only fires while none is held.
+			if k.keys.handle(uint32(lParam>>16&0xFFFF), true, false) {
+				k.signal()
+			}
 		}
-		// A reserved game key needs nothing here: raw input reports it.
 		return 0
 	case wmApplyGrab:
 		k.apply(hwnd)
@@ -231,6 +241,15 @@ func (k *inputKeyboard) reserve(hwnd uintptr) {
 		}
 		id++
 	}
+	k.countHeld()
+}
+
+func (k *inputKeyboard) countHeld() {
+	held := int32(len(k.reserved))
+	if k.pauseHotkey {
+		held++
+	}
+	k.heldKeys.Store(held)
 }
 
 func (k *inputKeyboard) unreserve(hwnd uintptr) {
@@ -238,6 +257,7 @@ func (k *inputKeyboard) unreserve(hwnd uintptr) {
 		procUnregisterHotKey.Call(hwnd, id)
 	}
 	k.reserved = k.reserved[:0]
+	k.countHeld()
 }
 
 // release drops every registration before the window goes away.
@@ -250,6 +270,7 @@ func (k *inputKeyboard) release(hwnd uintptr) {
 		setRawKeyboard(hwnd, false)
 	}
 	k.pauseHotkey, k.listening, k.grabbed = false, false, false
+	k.countHeld()
 }
 
 func setRawKeyboard(hwnd uintptr, on bool) bool {
@@ -268,10 +289,6 @@ func (k *inputKeyboard) readRawInput(handle uintptr) {
 	size := uint32(unsafe.Sizeof(input))
 	read, _, _ := procGetRawInputData.Call(handle, ridInput, uintptr(unsafe.Pointer(&input)), uintptr(unsafe.Pointer(&size)), unsafe.Sizeof(input.header))
 	if int32(read) <= 0 || input.header.kind != rimTypeKeyboard {
-		return
-	}
-	// Keys typed by software (SendInput, on-screen keyboards) have no device.
-	if input.header.device == 0 {
 		return
 	}
 	event := input.keyboard
