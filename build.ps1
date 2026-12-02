@@ -33,6 +33,22 @@ try {
     }
 
     New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+
+    # Icon, manifest and version info (Properties > Details) for each executable. Without them
+    # antivirus engines see an anonymous binary and score it as more suspicious.
+    Push-Location (Join-Path $projectDirectory "cmd\companion")
+    # Go reports "downloading ..." on stderr; only the exit code means failure.
+    $ErrorActionPreference = "Continue"
+    try {
+        Remove-Item -Path "rsrc_windows_*.syso" -ErrorAction SilentlyContinue
+        & go run github.com/tc-hib/go-winres@v0.3.3 make --in ..\..\winres\winres.json --out rsrc `
+            --arch ($Architecture -join ",") --product-version $Version --file-version $Version
+        if ($LASTEXITCODE -ne 0) { throw "Could not generate the Windows resources." }
+    } finally {
+        $ErrorActionPreference = "Stop"
+        Pop-Location
+    }
+
     $env:GOOS = "windows"
     $linkerFlags = "-H=windowsgui -s -w -X github.com/Garruvex/zzz-wallpaper-companion/internal/companion.buildNumber=$BuildNumber"
 	$builtAssets = @{}

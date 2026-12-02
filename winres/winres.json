@@ -1,0 +1,55 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": "icon.ico"
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": {
+          "name": "Garruvex.ZZZWallpaperCompanion",
+          "version": ""
+        },
+        "description": "ZZZ Wallpaper Companion",
+        "minimum-os": "win7",
+        "execution-level": "as invoker",
+        "ui-access": false,
+        "auto-elevate": false,
+        "dpi-awareness": "unaware",
+        "disable-theming": false,
+        "disable-window-filtering": false,
+        "high-resolution-scrolling-aware": false,
+        "ultra-high-resolution-scrolling-aware": false,
+        "long-path-aware": false,
+        "printer-driver-isolation": false,
+        "gdi-scaling": false,
+        "segment-heap": false,
+        "use-common-controls-v6": false
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.0.0.0",
+          "product_version": "0.0.0.0"
+        },
+        "info": {
+          "0409": {
+            "Comments": "Local helper for the ZZZ Wallpaper Engine wallpaper. https://github.com/Garruvex/zzz-wallpaper-companion",
+            "CompanyName": "Garruvex",
+            "FileDescription": "ZZZ Wallpaper Companion",
+            "FileVersion": "",
+            "InternalName": "zzz-wallpaper-companion",
+            "LegalCopyright": "Copyright (c) 2026 Garruvex. MIT License.",
+            "OriginalFilename": "zzz-wallpaper-companion.exe",
+            "ProductName": "ZZZ Wallpaper Companion",
+            "ProductVersion": ""
+          }
+        }
+      }
+    }
+  }
+}
