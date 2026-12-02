@@ -3,7 +3,6 @@
 package gamepad
 
 import (
-	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -48,15 +47,6 @@ var (
 	kernel32                = syscall.NewLazyDLL("kernel32.dll")
 	procGetForegroundWindow = user32.NewProc("GetForegroundWindow")
 	procGetClassName        = user32.NewProc("GetClassNameW")
-	procSetWindowsHookEx    = user32.NewProc("SetWindowsHookExW")
-	procUnhookWindowsHookEx = user32.NewProc("UnhookWindowsHookEx")
-	procCallNextHookEx      = user32.NewProc("CallNextHookEx")
-	procGetMessage          = user32.NewProc("GetMessageW")
-	procPeekMessage         = user32.NewProc("PeekMessageW")
-	procPostThreadMessage   = user32.NewProc("PostThreadMessageW")
-	procGetAsyncKeyState    = user32.NewProc("GetAsyncKeyState")
-	procGetModuleHandle     = kernel32.NewProc("GetModuleHandleW")
-	procGetCurrentThreadID  = kernel32.NewProc("GetCurrentThreadId")
 	procXInputGetState      *syscall.LazyProc
 	_                       = loadXInput()
 )
@@ -174,7 +164,7 @@ func (s *winSource) DesktopFocused() bool {
 	return class == "Progman" || class == "WorkerW"
 }
 
-func (s *winSource) Keyboard() Keyboard { return theHook }
+func (s *winSource) Keyboard() Keyboard { return theKeyboard }
 
 // padMask maps an Xbox pad to the Nintendo layout by position: east is A,
 // south is B, west is Y and north is X.
@@ -200,134 +190,3 @@ func padMask(p xinputGamepad) uint32 {
 	set(b&xBack != 0, ButtonSelect)
 	return m
 }
-
-// keyHook is a low-level keyboard hook. Windows allows one callback per
-// process here, so there is a single instance.
-type keyHook struct {
-	lifecycle sync.Mutex
-	keys      keyState
-	mu        sync.Mutex
-	threadID  uintptr
-	events    chan<- struct{}
-	done      chan struct{}
-}
-
-const (
-	whKeyboardLL  = 13
-	wmQuit        = 0x0012
-	wmKeyDown     = 0x0100
-	wmSysKeyDown  = 0x0104
-	llkhfInjected = 0x10
-)
-
-type kbdllHookStruct struct {
-	vkCode, scanCode, flags, time uint32
-	extraInfo                     uintptr
-}
-
-var (
-	theHook     = &keyHook{}
-	hookProcPtr = syscall.NewCallback(hookProc)
-)
-
-// modifierDown reports whether Shift, Ctrl, Alt or a Windows key is held.
-func modifierDown() bool {
-	for _, vk := range [...]uintptr{0x10, 0x11, 0x12, 0x5B, 0x5C} {
-		if state, _, _ := procGetAsyncKeyState.Call(vk); state&0x8000 != 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func hookProc(code int, wParam uintptr, lParam uintptr) uintptr {
-	if code == 0 {
-		// lParam points at memory Windows owns for the duration of the call.
-		event := *(**kbdllHookStruct)(unsafe.Pointer(&lParam))
-		if event.flags&llkhfInjected == 0 {
-			down := wParam == wmKeyDown || wParam == wmSysKeyDown
-			swallow, changed := theHook.keys.handle(event.vkCode, down, modifierDown())
-			if changed {
-				theHook.signal()
-			}
-			if swallow {
-				return 1
-			}
-		}
-	}
-	result, _, _ := procCallNextHookEx.Call(0, uintptr(code), wParam, lParam)
-	return result
-}
-
-func (k *keyHook) signal() {
-	k.mu.Lock()
-	events := k.events
-	k.mu.Unlock()
-	if events == nil {
-		return
-	}
-	select {
-	case events <- struct{}{}:
-	default:
-	}
-}
-
-// Start installs the hook on its own thread, which must pump messages for
-// Windows to call it.
-func (k *keyHook) Start(events chan<- struct{}) {
-	k.lifecycle.Lock()
-	defer k.lifecycle.Unlock()
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.done != nil {
-		return
-	}
-	k.events = events
-	k.done = make(chan struct{})
-	ready := make(chan uintptr)
-	go func(done chan struct{}) {
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-		defer close(done)
-		module, _, _ := procGetModuleHandle.Call(0)
-		var msg [48]byte
-		// Create the queue before publishing the thread ID: Stop can post
-		// WM_QUIT immediately after Start returns.
-		procPeekMessage.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0, 0)
-		hookHandle, _, _ := procSetWindowsHookEx.Call(whKeyboardLL, hookProcPtr, module, 0)
-		thread, _, _ := procGetCurrentThreadID.Call()
-		ready <- thread
-		if hookHandle == 0 {
-			return
-		}
-		for {
-			result, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0)
-			if result == 0 || int32(result) == -1 {
-				break
-			}
-		}
-		procUnhookWindowsHookEx.Call(hookHandle)
-	}(k.done)
-	k.threadID = <-ready
-}
-
-func (k *keyHook) Stop() {
-	k.lifecycle.Lock()
-	defer k.lifecycle.Unlock()
-	k.mu.Lock()
-	done, thread := k.done, k.threadID
-	k.done, k.events = nil, nil
-	k.mu.Unlock()
-	if done == nil {
-		return
-	}
-	k.keys.setGrab(false)
-	procPostThreadMessage.Call(thread, wmQuit, 0, 0)
-	<-done
-	k.keys.pause.Store(false)
-	k.keys.presses.Store(0)
-}
-
-func (k *keyHook) SetGrab(on bool)   { k.keys.setGrab(on) }
-func (k *keyHook) Keys() uint32      { return k.keys.held.Load() }
-func (k *keyHook) PausePresses() int { return int(k.keys.presses.Swap(0)) }

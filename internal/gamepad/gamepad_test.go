@@ -98,13 +98,13 @@ func TestInputOnlyReachesTheGameWhileCaptured(t *testing.T) {
 	hub.SetPlayMode(true, CaptureDesktop)
 	next(t, ch, func(s Snapshot) bool { return s.Captured && s.Buttons == 1<<ButtonA|1<<ButtonStart })
 	if !src.kb.isRunning() {
-		t.Fatal("key hook should be installed in play mode")
+		t.Fatal("keyboard should listen in play mode")
 	}
 	hub.SetPlayMode(false, CaptureDesktop)
 	next(t, ch, func(s Snapshot) bool { return !s.Captured && s.Buttons == 0 })
 	time.Sleep(20 * time.Millisecond)
 	if src.kb.isRunning() {
-		t.Fatal("key hook should be removed when play mode ends")
+		t.Fatal("keyboard should stop when play mode ends")
 	}
 }
 
@@ -177,21 +177,24 @@ func TestPlayModeResetsWhenLastListenerLeaves(t *testing.T) {
 	cancel()
 	time.Sleep(20 * time.Millisecond)
 	if hub.PlayMode() || src.kb.isRunning() {
-		t.Fatal("play mode and the key hook should reset when the last listener leaves")
+		t.Fatal("play mode and the keyboard should reset when the last listener leaves")
 	}
 }
 
-func TestKeyStateSwallowsOnlyGameKeysWhileGrabbing(t *testing.T) {
+func TestKeyStateTracksOnlyGameKeysWhileGrabbing(t *testing.T) {
 	var k keyState
-	if swallow, _ := k.handle(0x58, true, false); swallow {
-		t.Fatal("X must pass through when not grabbing")
+	if changed := k.handle(0x58, true, false); changed || k.held.Load() != 0 {
+		t.Fatal("X is not the game's when not grabbing")
 	}
 	k.setGrab(true)
-	if swallow, _ := k.handle(0x58, true, false); !swallow || k.held.Load() != 1<<ButtonA {
-		t.Fatal("X should be taken for the game while grabbing")
+	if changed := k.handle(0x58, true, false); !changed || k.held.Load() != 1<<ButtonA {
+		t.Fatal("X should be held for the game while grabbing")
 	}
-	if swallow, _ := k.handle(0x51, true, false); swallow {
-		t.Fatal("Q is not a game key and must pass through")
+	if changed := k.handle(0x58, true, false); changed {
+		t.Fatal("auto-repeat is not a change")
+	}
+	if changed := k.handle(0x51, true, false); changed {
+		t.Fatal("Q is not a game key")
 	}
 	k.handle(0x58, false, false)
 	if k.held.Load() != 0 {
@@ -210,39 +213,82 @@ func TestKeyStateSwallowsOnlyGameKeysWhileGrabbing(t *testing.T) {
 	}
 }
 
-func TestShortcutsWithModifiersAlwaysPassThrough(t *testing.T) {
+func TestShortcutsWithModifiersNeverReachTheGame(t *testing.T) {
 	var k keyState
 	k.setGrab(true)
 	// Ctrl+C on the desktop: C is a game key, but this is a shortcut.
-	if swallow, _ := k.handle(0x43, true, true); swallow || k.held.Load() != 0 {
-		t.Fatal("Ctrl+C must reach the system and not the game")
+	if k.handle(0x43, true, true); k.held.Load() != 0 {
+		t.Fatal("Ctrl+C must not reach the game")
 	}
-	if swallow, _ := k.handle(0x43, true, false); swallow {
+	if k.handle(0x43, true, false); k.held.Load() != 0 {
 		t.Fatal("repeats of a key pressed with a modifier stay with the system")
 	}
-	if swallow, _ := k.handle(0x43, false, false); swallow {
-		t.Fatal("its release goes to the system too")
+	if changed := k.handle(0x43, false, false); changed {
+		t.Fatal("its release is not the game's either")
 	}
-	// A game key held before the modifier is released as it was pressed.
+	if k.handle(0x43, true, false); k.held.Load() != 1<<ButtonY {
+		t.Fatal("after release, C is the game's again")
+	}
+	k.handle(0x43, false, false)
+	// A game key held before the modifier stays held until released.
 	k.handle(0x27, true, false)
-	if swallow, _ := k.handle(0x27, true, true); !swallow {
-		t.Fatal("a key already taken stays taken until released")
+	if k.handle(0x27, true, true); k.held.Load() != 1<<ButtonRight {
+		t.Fatal("a held key stays held when a modifier goes down")
 	}
-	if swallow, changed := k.handle(0x27, false, true); !swallow || !changed || k.held.Load() != 0 {
-		t.Fatal("a taken key's release is swallowed and clears it")
+	if changed := k.handle(0x27, false, true); !changed || k.held.Load() != 0 {
+		t.Fatal("its release clears it")
 	}
-	// A release the hook never saw the press for passes through.
-	if swallow, _ := k.handle(0x28, false, false); swallow {
-		t.Fatal("a stray key-up must pass through")
+	if changed := k.handle(0x28, false, false); changed {
+		t.Fatal("a stray key-up changes nothing")
 	}
 	// Win+Pause is the system's; plain Pause is ours.
-	if swallow, _ := k.handle(vkPause, true, true); swallow || k.presses.Load() != 0 {
-		t.Fatal("Win+Pause must pass through")
+	if k.handle(vkPause, true, true); k.presses.Load() != 0 {
+		t.Fatal("Win+Pause must not toggle the game")
 	}
 }
 
-// A reconnect must not install a replacement hook before the old pump has
-// finished removing its hook.
+func TestRawKeysTrackModifiersBySide(t *testing.T) {
+	var k keyState
+	k.setGrab(true)
+	const lCtrl, rCtrl = 0x1D, 0x1D
+	k.rawKey(0x11, lCtrl, false, true, true) // left Ctrl down
+	k.rawKey(0x11, rCtrl, true, true, true)  // right Ctrl down
+	k.rawKey(0x11, rCtrl, true, false, true) // right Ctrl up; left still down
+	if k.rawKey(0x58, 0x2D, false, true, true); k.held.Load() != 0 {
+		t.Fatal("left Ctrl is still down, so Ctrl+X is a shortcut")
+	}
+	k.rawKey(0x58, 0x2D, false, false, true)
+	k.rawKey(0x11, lCtrl, false, false, true)
+	if k.rawKey(0x58, 0x2D, false, true, true); k.held.Load() != 1<<ButtonA {
+		t.Fatal("with no modifier down, X is the game's")
+	}
+	k.rawKey(0x10, 0x36, false, true, true)  // right Shift
+	k.rawKey(0x10, 0x2A, false, false, true) // left Shift up: right is still down
+	if k.mods.Load() != modRShift {
+		t.Fatalf("mods = %b, want right Shift only", k.mods.Load())
+	}
+}
+
+func TestRawPauseIsCountedOnlyWithoutItsHotkey(t *testing.T) {
+	var k keyState
+	k.rawKey(vkPause, 0x45, false, true, false)
+	k.rawKey(vkPause, 0x45, false, false, false)
+	if k.presses.Load() != 0 {
+		t.Fatal("the Pause hotkey counts presses; raw input must not count them again")
+	}
+	k.rawKey(vkPause, 0x45, false, true, true)
+	k.pressPause()
+	if k.presses.Load() != 2 {
+		t.Fatalf("presses = %d, want 2", k.presses.Load())
+	}
+	k.reset()
+	if k.presses.Load() != 0 || k.mods.Load() != 0 || k.grab.Load() {
+		t.Fatal("reset should forget everything")
+	}
+}
+
+// A reconnect must not start a replacement keyboard before the old one has
+// finished shutting down.
 type slowStopKeyboard struct {
 	fakeKeyboard
 	stopping chan struct{}
@@ -269,13 +315,13 @@ func TestReconnectWaitsForOldKeyboardShutdown(t *testing.T) {
 	select {
 	case <-kb.starts:
 	case <-time.After(time.Second):
-		t.Fatal("first hook did not start")
+		t.Fatal("first keyboard did not start")
 	}
 	cancel()
 	select {
 	case <-kb.stopping:
 	case <-time.After(time.Second):
-		t.Fatal("first hook did not stop")
+		t.Fatal("first keyboard did not stop")
 	}
 	_, cancelNext := hub.Subscribe()
 	hub.SetPlayMode(true, CaptureDesktop)
@@ -284,7 +330,7 @@ func TestReconnectWaitsForOldKeyboardShutdown(t *testing.T) {
 		t.Fatal("replacement started before shutdown finished")
 	case <-time.After(30 * time.Millisecond):
 	}
-	// No second hook is needed for this assertion; disable before releasing.
+	// No second keyboard is needed for this assertion; disable before releasing.
 	hub.SetPlayMode(false, CaptureDesktop)
 	close(kb.release)
 	cancelNext()
