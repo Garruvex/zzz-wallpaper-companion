@@ -3,7 +3,7 @@ ZZZ Wallpaper Companion 1.4.2 is a security update. It limits what a website ope
 - **Settings and games are off limits to websites:** The companion already answered only your own PC, but a website made for the purpose could still reach it through your browser. It could have changed the game keys or companion settings, or deleted removed games for good. Those requests are now refused.
 - **Disguised addresses are refused:** A website can no longer pose as your own PC to read from the companion.
 - **Companion pages can't be hidden inside a website** to trick you into clicking them.
-- **Newer Go version:** The companion is now built with Go 1.27, which still gets security fixes.
+- **Newer Go version:** The companion is now built with Go 1.26, which still gets security fixes.
 
 Everything the wallpaper uses works as before, so you don't need to update the wallpaper.
 

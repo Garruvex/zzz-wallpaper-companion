@@ -231,7 +231,7 @@ update check.
 
 ### Build from source
 
-Requires Go 1.27.4+.
+Requires Go 1.26.12+.
 
 The recommended Windows build command reads the version from `internal/companion/app.go`, runs
 the tests once, embeds a UTC timestamp build number, and creates versioned
