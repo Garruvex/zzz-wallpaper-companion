@@ -46,6 +46,6 @@ func (s *APIServer) prepareListener() (net.Listener, string, error) {
 	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { s.renderSettings(w, warning) })
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("POST /api/settings", s.saveSettings)
-	s.http.Handler = localOnly(cors(mux))
+	s.http.Handler = guard(mux, nil) // only the settings page is served here, nothing for the wallpaper
 	return listener, warning, nil
 }

@@ -1,6 +1,6 @@
 module github.com/Garruvex/zzz-wallpaper-companion
 
-go 1.23
+go 1.27.4
 
 require github.com/caiguanhao/opencc v1.1.9
 
