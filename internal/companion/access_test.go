@@ -37,7 +37,7 @@ func TestOnlyLocalHostNamesAreServed(t *testing.T) {
 	}
 }
 
-// A sandboxed frame on any website sends the wallpaper's "Origin: null", so it must not reach companion-only routes.
+// "Origin: null" reaches only the wallpaper's routes.
 func TestNullOriginReachesOnlyWallpaperRoutes(t *testing.T) {
 	h := testServer(t).http.Handler
 	const base = "http://127.0.0.1:8765"

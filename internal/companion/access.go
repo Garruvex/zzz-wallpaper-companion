@@ -9,9 +9,9 @@ import (
 	apiregistry "github.com/Garruvex/zzz-wallpaper-companion/internal/api"
 )
 
-// Wallpaper Engine loads the wallpaper from file://, so its requests carry "Origin: null". A sandboxed frame on any
-// website sends the same, so null reaches only what released wallpapers call. Everything else, such as settings,
-// key remapping and deleting games, belongs to the companion's own pages.
+// Wallpaper Engine loads the wallpaper from file://, so its requests carry "Origin: null". Null reaches only what
+// released wallpapers call. Everything else, such as settings, key remapping and deleting games, belongs to the
+// companion's own pages.
 var wallpaperOperations = []string{
 	"dates.list", "dates.save",
 	"games.carts.file.get", "games.carts.file.save", "games.carts.list",
