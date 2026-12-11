@@ -136,7 +136,7 @@ func newAPIServer(config *ConfigStore, resolver *Resolver, ffmpeg *FFmpegManager
 		panic(fmt.Errorf("Companion API registration: %w", err))
 	}
 	s.http = &http.Server{
-		Handler:           localOnly(cors(mux)),
+		Handler:           guard(mux, wallpaperRoutes()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		// Live WebM responses remain open for the duration of a broadcast.
@@ -611,41 +611,6 @@ func (s *APIServer) root(w http.ResponseWriter, r *http.Request) {
 }
 
 func validYouTubeID(value string) bool { return youtubeIDPattern.MatchString(value) }
-
-func localOnly(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
-			http.Error(w, "loopback access only", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func cors(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := r.Header.Get("Origin")
-		allowed := origin == "" || origin == "null"
-		if !allowed {
-			parsed, err := url.Parse(origin)
-			allowed = err == nil && parsed.Scheme == "http" && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.Port() != "" && (parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "localhost")
-		}
-		if !allowed {
-			http.Error(w, "origin not allowed", http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Cart-Rev")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

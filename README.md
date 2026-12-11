@@ -124,7 +124,7 @@ Deleting the executable does not remove this folder.
 
 ### API
 
-The server binds to `127.0.0.1` only. Non-loopback requests are rejected. Browser `Origin` headers must be `localhost` or `127.0.0.1`.
+The server binds to `127.0.0.1` only. Non-loopback requests are rejected, and so is any `Host` other than `localhost` or `127.0.0.1`. Browser `Origin` headers must be `localhost` or `127.0.0.1` with a port. Wallpaper Engine sends `Origin: null`, which is accepted only for the operations listed in `internal/companion/access.go`; add an operation there before the wallpaper calls it. Pages cannot be shown in a frame.
 
 #### `GET /api/health`
 
@@ -231,7 +231,7 @@ update check.
 
 ### Build from source
 
-Requires Go 1.23+.
+Requires Go 1.27.4+.
 
 The recommended Windows build command reads the version from `internal/companion/app.go`, runs
 the tests once, embeds a UTC timestamp build number, and creates versioned

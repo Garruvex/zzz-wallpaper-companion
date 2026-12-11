@@ -22,7 +22,7 @@ func TestOfflineDocsUseExistingAccessPolicy(t *testing.T) {
 				status         int
 			}{
 				{"127.0.0.1:3210", "http://127.0.0.1:9123", 200},
-				{"127.0.0.1:3210", "null", 200},
+				{"127.0.0.1:3210", "null", 403},
 				{"192.0.2.1:3210", "", 403},
 				{"127.0.0.1:3210", "https://example.com", 403},
 			} {
